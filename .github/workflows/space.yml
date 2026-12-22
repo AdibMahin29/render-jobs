@@ -25,14 +25,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         i: ${{ fromJSON(inputs.probe != '' && '[0]' || (inputs.parts == '20' && '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]' || '[0,1,2,3,4,5,6,7,8,9,10,11]')) }}
     steps:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: for i in 1 2 3; do timeout 240 sudo sh -c 'apt-get update -qq && apt-get install -y -qq ffmpeg libegl1 libgl1 > /dev/null' && command -v ffmpeg && break; sleep 10; done; command -v ffmpeg; nproc
+      - run: command -v ffmpeg || for i in 1 2 3; do sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo apt-get -o DPkg::Lock::Timeout=600 install -y -qq ffmpeg libegl1 libgl1 > /dev/null && command -v ffmpeg && break; sleep 15; done; command -v ffmpeg; nproc
       - run: pip install -q skia-python==144.1 uharfbuzz==0.57.0 numpy opencv-python-headless && npm i --silent --prefix "$HOME/p" puppeteer-core@23
       - run: gh release download "$TAG" -p "$NAME.tar" && tar xf "$NAME.tar" && mkdir -p parts
       - name: render

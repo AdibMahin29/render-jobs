@@ -7,6 +7,7 @@ on:
       name: { description: short name, required: true }
       probe: { description: "times for test frames only (like 0.5,10,20); empty = full render", required: false, default: "" }
       ww: { description: background width before upscaling (1080 = full, slower), required: false, default: "810" }
+      parts: { description: "number of parts (12 or 20)", required: false, default: "12" }
 permissions:
   contents: write
 env:
@@ -17,16 +18,16 @@ env:
   PROBE: ${{ inputs.probe }}
   PYTHONUTF8: "1"
   CHROME: /usr/bin/google-chrome
-  N: 12
+  N: ${{ inputs.parts }}
   WW: ${{ inputs.ww }}
 jobs:
   part:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: true
       matrix:
-        i: ${{ fromJSON(inputs.probe != '' && '[0]' || '[0,1,2,3,4,5,6,7,8,9,10,11]') }}
+        i: ${{ fromJSON(inputs.probe != '' && '[0]' || (inputs.parts == '20' && '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]' || '[0,1,2,3,4,5,6,7,8,9,10,11]')) }}
     steps:
       - uses: actions/setup-python@v5
         with:

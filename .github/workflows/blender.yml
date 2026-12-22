@@ -27,8 +27,8 @@ jobs:
     steps:
       - run: |
           for i in 1 2 3; do sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo apt-get -o DPkg::Lock::Timeout=600 install -y -qq ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6 > /dev/null && break; sleep 15; done; nproc
-          curl -sL "https://download.blender.org/release/Blender${BV%.*}/blender-$BV-linux-x64.tar.xz" -o b.tar.xz
-          curl -sL "https://download.blender.org/release/Blender${BV%.*}/blender-$BV.sha256" -o b.sha
+          U="https://download.blender.org/release/Blender${BV%.*}"
+          for i in 1 2 3 4 5; do curl -fsSL --retry 3 "$U/blender-$BV-linux-x64.tar.xz" -o b.tar.xz && curl -fsSL --retry 3 "$U/blender-$BV.sha256" -o b.sha && grep -q "linux-x64.tar.xz" b.sha && break; sleep 10; done
           grep "linux-x64.tar.xz" b.sha | awk '{print $1"  b.tar.xz"}' | sha256sum -c -
           tar xf b.tar.xz && mv blender-$BV-linux-x64 bl
       - run: |

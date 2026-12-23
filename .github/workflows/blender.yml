@@ -7,6 +7,7 @@ on:
       name: { description: blend name, required: true }
       probe: { description: "single frame to benchmark (empty = full render)", required: false, default: "" }
       parts: { description: "parts", required: false, default: "20" }
+      enc: { description: "1 = keep parts and output encrypted", required: false, default: "" }
 permissions:
   contents: write
 env:
@@ -44,7 +45,9 @@ jobs:
             read S E <<< $(./bl/blender -b "$NAME.blend" --python-expr "import bpy;s=bpy.context.scene;print('RANGE',s.frame_start,s.frame_end)" 2>/dev/null | grep RANGE | awk '{print $2,$3}')
             T=$((E-S+1)); A=$((S + T*${{ matrix.i }}/N)); B=$((S + T*(${{ matrix.i }}+1)/N - 1)); echo "$A-$B"
             ./bl/blender -b "$NAME.blend" -E CYCLES -o "$PWD/out/f_####" -F JPEG -s $A -e $B -a -- --cycles-device CPU | grep -E "Saved|Error" | tail -3
-            ffmpeg -v error -y -framerate 30 -start_number $A -i out/f_%04d.jpg -c:v libx264 -crf 14 -preset slow -pix_fmt yuv420p "parts/p$(printf %02d ${{ matrix.i }}).mp4"
+            P="parts/p$(printf %02d ${{ matrix.i }}).mp4"
+            ffmpeg -v error -y -framerate 30 -start_number $A -i out/f_%04d.jpg -c:v libx264 -crf 14 -preset slow -pix_fmt yuv420p "$P"
+            if [ -n "${{ inputs.enc }}" ]; then gpg --batch --yes --passphrase "${{ secrets.BLEND_KEY }}" --symmetric -o "$P.gpg" "$P" && rm "$P"; fi
           fi
       - if: inputs.probe == ''
         uses: actions/upload-artifact@v4
@@ -64,6 +67,8 @@ jobs:
           merge-multiple: true
       - run: for i in 1 2 3; do timeout 150 sudo sh -c 'apt-get update -qq && apt-get install -y -qq ffmpeg > /dev/null' && break; sleep 5; done
       - run: |
+          if [ -n "${{ inputs.enc }}" ]; then for f in parts/*.gpg; do gpg --batch --yes --passphrase "${{ secrets.BLEND_KEY }}" -o "${f%.gpg}" -d "$f" && rm "$f"; done; fi
           ls parts/*.mp4 | sort | sed "s/.*/file '&'/" > l.txt && test $(wc -l < l.txt) = $N
           ffmpeg -v error -y -f concat -safe 0 -i l.txt -c copy "${NAME}_silent.mp4" && ffprobe -v error -show_entries stream=width,height,nb_frames,duration "${NAME}_silent.mp4"
-          gh release upload "$TAG" "${NAME}_silent.mp4" --clobber
+          if [ -n "${{ inputs.enc }}" ]; then gpg --batch --yes --passphrase "${{ secrets.BLEND_KEY }}" --symmetric -o "${NAME}_silent.mp4.gpg" "${NAME}_silent.mp4"; gh release upload "$TAG" "${NAME}_silent.mp4.gpg" --clobber
+          else gh release upload "$TAG" "${NAME}_silent.mp4" --clobber; fi

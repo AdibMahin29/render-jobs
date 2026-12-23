@@ -7,6 +7,7 @@ on:
       name: { description: blend name, required: true }
       probe: { description: "single frame to benchmark (empty = full render)", required: false, default: "" }
       parts: { description: "parts", required: false, default: "20" }
+      engine: { description: "CYCLES or BLENDER_EEVEE (software GL)", required: false, default: "CYCLES" }
       enc: { description: "1 = keep parts and output encrypted", required: false, default: "" }
 permissions:
   contents: write
@@ -17,6 +18,8 @@ env:
   NAME: ${{ inputs.name }}
   N: ${{ inputs.parts }}
   BV: "5.3.1"
+  ENG: ${{ inputs.engine }}
+  LIBGL_ALWAYS_SOFTWARE: "1"
 jobs:
   part:
     runs-on: ubuntu-latest
@@ -27,7 +30,7 @@ jobs:
         i: ${{ fromJSON(inputs.probe != '' && '[0]' || '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]') }}
     steps:
       - run: |
-          for i in 1 2 3; do sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo apt-get -o DPkg::Lock::Timeout=600 install -y -qq ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6 > /dev/null && break; sleep 15; done; nproc
+          for i in 1 2 3; do sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo apt-get -o DPkg::Lock::Timeout=600 install -y -qq ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6 xvfb libgl1-mesa-dri libegl-mesa0 > /dev/null && break; sleep 15; done; nproc
           U="https://download.blender.org/release/Blender${BV%.*}"
           for i in 1 2 3 4 5; do curl -fsSL --retry 3 "$U/blender-$BV-linux-x64.tar.xz" -o b.tar.xz && curl -fsSL --retry 3 "$U/blender-$BV.sha256" -o b.sha && grep -q "linux-x64.tar.xz" b.sha && break; sleep 10; done
           grep "linux-x64.tar.xz" b.sha | awk '{print $1"  b.tar.xz"}' | sha256sum -c -
@@ -40,12 +43,12 @@ jobs:
           mkdir -p out parts
           if [ ${{ matrix.i }} -ge $N ]; then echo "part not needed"; exit 0; fi
           if [ -n "${{ inputs.probe }}" ]; then
-            time ./bl/blender -b "$NAME.blend" -E CYCLES -o "$PWD/out/f_####" -F JPEG -f ${{ inputs.probe }} -- --cycles-device CPU
-            cp out/f_*.jpg "${NAME}_probe.jpg"; gh release upload "$TAG" "${NAME}_probe.jpg" --clobber
+            time xvfb-run -a ./bl/blender -b "$NAME.blend" -E $ENG -o "$PWD/out/f_####" -F JPEG -f ${{ inputs.probe }} -- --cycles-device CPU
+            cp out/f_*.jpg "${NAME}_probe.jpg"; if [ -n "${{ inputs.enc }}" ]; then gpg --batch --yes --passphrase "${{ secrets.BLEND_KEY }}" --symmetric -o "${NAME}_probe.jpg.gpg" "${NAME}_probe.jpg"; gh release upload "$TAG" "${NAME}_probe.jpg.gpg" --clobber; else gh release upload "$TAG" "${NAME}_probe.jpg" --clobber; fi
           else
             read S E <<< $(./bl/blender -b "$NAME.blend" --python-expr "import bpy;s=bpy.context.scene;print('RANGE',s.frame_start,s.frame_end)" 2>/dev/null | grep RANGE | awk '{print $2,$3}')
             T=$((E-S+1)); A=$((S + T*${{ matrix.i }}/N)); B=$((S + T*(${{ matrix.i }}+1)/N - 1)); echo "$A-$B"
-            ./bl/blender -b "$NAME.blend" -E CYCLES -o "$PWD/out/f_####" -F JPEG -s $A -e $B -a -- --cycles-device CPU | grep -E "Saved|Error" | tail -3
+            xvfb-run -a ./bl/blender -b "$NAME.blend" -E $ENG -o "$PWD/out/f_####" -F JPEG -s $A -e $B -a -- --cycles-device CPU | grep -E "Saved|Error" | tail -3
             P="parts/p$(printf %02d ${{ matrix.i }}).mp4"
             ffmpeg -v error -y -framerate 30 -start_number $A -i out/f_%04d.jpg -c:v libx264 -crf 14 -preset slow -pix_fmt yuv420p "$P"
             if [ -n "${{ inputs.enc }}" ]; then gpg --batch --yes --passphrase "${{ secrets.BLEND_KEY }}" --symmetric -o "$P.gpg" "$P" && rm "$P"; fi

@@ -38,6 +38,7 @@ jobs:
       - name: render
         run: |
           mkdir -p out parts
+          if [ ${{ matrix.i }} -ge $N ]; then echo "part not needed"; exit 0; fi
           if [ -n "${{ inputs.probe }}" ]; then
             time ./bl/blender -b "$NAME.blend" -E CYCLES -o "$PWD/out/f_####" -F JPEG -f ${{ inputs.probe }} -- --cycles-device CPU
             cp out/f_*.jpg "${NAME}_probe.jpg"; gh release upload "$TAG" "${NAME}_probe.jpg" --clobber
@@ -55,6 +56,7 @@ jobs:
           name: part-${{ matrix.i }}
           path: parts/
           retention-days: 1
+          if-no-files-found: ignore
   join:
     if: inputs.probe == ''
     needs: part

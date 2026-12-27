@@ -1,0 +1,56 @@
+name: blender-set
+# Renders several encrypted .blend.gpg release assets as one frame range split over 60 jobs; joins each to <name>_silent.mp4.gpg
+on:
+  workflow_dispatch:
+    inputs:
+      set: { description: "name:frames,name:frames (frames start at 1)", required: true }
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  TAG: space-src
+  SET: ${{ inputs.set }}
+  KEY: ${{ secrets.BLEND_KEY }}
+  BV: "5.3.1"
+  N: "60"
+jobs:
+  part:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        i: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59]
+    steps:
+      - run: |
+          for i in 1 2 3; do sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo apt-get -o DPkg::Lock::Timeout=600 install -y -qq ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6 xvfb libgl1-mesa-dri libegl-mesa0 > /dev/null && break; sleep 15; done; nproc
+          U="https://download.blender.org/release/Blender${BV%.*}"
+          for i in 1 2 3 4 5; do curl -fsSL --retry 3 "$U/blender-$BV-linux-x64.tar.xz" -o b.tar.xz && curl -fsSL --retry 3 "$U/blender-$BV.sha256" -o b.sha && grep -q "linux-x64.tar.xz" b.sha && break; sleep 10; done
+          grep "linux-x64.tar.xz" b.sha | awk '{print $1"  b.tar.xz"}' | sha256sum -c -
+          tar xf b.tar.xz && mv blender-$BV-linux-x64 bl
+      - name: render
+        run: |
+          mkdir -p parts; T=0; for q in ${SET//,/ }; do T=$((T+${q#*:})); done
+          A=$((T*${{ matrix.i }}/N+1)); B=$((T*(${{ matrix.i }}+1)/N)); O=0
+          for q in ${SET//,/ }; do X=${q%:*}; F=${q#*:}; S=$((A-O)); E=$((B-O)); O=$((O+F)); [ $S -lt 1 ] && S=1; [ $E -gt $F ] && E=$F; [ $S -gt $E ] && continue
+            echo "$X $S-$E"; for k in 1 2 3; do gh release download "$TAG" -p "$X.blend.gpg" --clobber && break; sleep 10; done
+            gpg --batch --yes --passphrase "$KEY" -o $X.blend -d $X.blend.gpg; rm -rf out; mkdir out; T0=$(date +%s)
+            xvfb-run -a ./bl/blender -b $X.blend -E CYCLES -o "$PWD/out/f_####" -F JPEG -s $S -e $E -a -- --cycles-device CPU | grep -E "Error" | head -3 || true
+            test $(ls out | wc -l) = $((E-S+1)); echo "$X $(( ($(date +%s)-T0)/(E-S+1) )) s/frame"
+            P=parts/${X}__$(printf %04d $S).mp4; ffmpeg -v error -y -framerate 30 -start_number $S -i out/f_%04d.jpg -c:v libx264 -crf 14 -preset slow -pix_fmt yuv420p $P
+            gpg --batch --yes --passphrase "$KEY" --symmetric -o $P.gpg $P && rm $P $X.blend; done
+      - uses: actions/upload-artifact@v4
+        with: { name: "part-${{ matrix.i }}", path: parts/, retention-days: 1 }
+  join:
+    needs: part
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: part-*, path: parts, merge-multiple: true }
+      - run: for i in 1 2 3; do timeout 150 sudo sh -c 'apt-get update -qq && apt-get install -y -qq ffmpeg > /dev/null' && break; sleep 5; done
+      - run: |
+          for q in ${SET//,/ }; do X=${q%:*}; F=${q#*:}; : > l.txt
+            for f in $(ls parts/${X}__*.gpg | sort); do gpg --batch --yes --passphrase "$KEY" -o ${f%.gpg} -d $f; echo "file '${f%.gpg}'" >> l.txt; done
+            ffmpeg -v error -y -f concat -safe 0 -i l.txt -c copy ${X}_silent.mp4; n=$(ffprobe -v error -show_entries stream=nb_frames -of csv=p=0 ${X}_silent.mp4); echo "$X $n/$F"; test $n = $F
+            gpg --batch --yes --passphrase "$KEY" --symmetric -o ${X}_silent.mp4.gpg ${X}_silent.mp4; gh release upload "$TAG" ${X}_silent.mp4.gpg --clobber; done

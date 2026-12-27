@@ -54,5 +54,5 @@ jobs:
       - run: |
           for q in ${SET//,/ }; do X=${q%:*}; F=${q#*:}; : > l.txt
             for f in $(ls parts/${X}__*.gpg | sort); do gpg --batch --yes --passphrase "$KEY" -o ${f%.gpg} -d $f; echo "file '${f%.gpg}'" >> l.txt; done
-            ffmpeg -v error -y -f concat -safe 0 -i l.txt -c copy ${X}_silent.mp4; n=$(ffprobe -v error -show_entries stream=nb_frames -of csv=p=0 ${X}_silent.mp4); echo "$X $n/$F"; test $n = $F
+            ffmpeg -v error -y -f concat -safe 0 -i l.txt -c copy ${X}_silent.mp4; n=$(ffprobe -v error -show_entries stream=nb_frames -of default=nw=1:nk=1 ${X}_silent.mp4); echo "$X $n/$F"; test $n = $F
             gpg --batch --yes --passphrase "$KEY" --symmetric -o ${X}_silent.mp4.gpg ${X}_silent.mp4; gh release upload "$TAG" ${X}_silent.mp4.gpg --clobber; done

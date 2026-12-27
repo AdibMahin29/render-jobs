@@ -23,10 +23,12 @@ jobs:
       matrix:
         i: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59]
     steps:
+      - uses: actions/cache@v4
+        with: { path: "b.tar.xz\nb.sha", key: "blender-5.3.1-linux-x64" }
       - run: |
           for i in 1 2 3; do sudo apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo apt-get -o DPkg::Lock::Timeout=600 install -y -qq ffmpeg libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6 xvfb libgl1-mesa-dri libegl-mesa0 > /dev/null && break; sleep 15; done; nproc
           U="https://download.blender.org/release/Blender${BV%.*}"
-          for i in 1 2 3 4 5; do curl -fsSL --retry 3 "$U/blender-$BV-linux-x64.tar.xz" -o b.tar.xz && curl -fsSL --retry 3 "$U/blender-$BV.sha256" -o b.sha && grep -q "linux-x64.tar.xz" b.sha && break; sleep 10; done
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do [ -s b.sha ] && [ -s b.tar.xz ] && break; curl -fsSL --retry 3 "$U/blender-$BV-linux-x64.tar.xz" -o b.tar.xz && curl -fsSL --retry 3 "$U/blender-$BV.sha256" -o b.sha && grep -q "linux-x64.tar.xz" b.sha && break; rm -f b.sha; sleep $((20+RANDOM%60)); done
           grep "linux-x64.tar.xz" b.sha | awk '{print $1"  b.tar.xz"}' | sha256sum -c -
           tar xf b.tar.xz && mv blender-$BV-linux-x64 bl
       - name: render
